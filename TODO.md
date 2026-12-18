@@ -31,3 +31,4 @@ Daftar pekerjaan sinkronisasi fitur terbaru Adminpanel Web ke aplikasi Flutter *
 - [x] **Tab Khusus `Kontrol Bailey` (Tab #5)**: Pisahkan seluruh kontrol Beban Bailey, Estimasi, Balancing Job, Dedup, All ke Bailey 1/2, Set Primary Bot 1/2, serta Power ON/OFF Bot 1 & 2 ke halaman tab tersendiri + shortcut ikon `tune` di AppBar.
 - [x] **Tab `Subscriber WA` Full Page**: Pindahkan form Tambah Subscriber & Cabut Cepat via No. WA ke Modal Bottom Sheet agar daftar subscriber langsung tampil full page di atas.
 - [x] **Release `v1.3.4+10`**: Bump `pubspec.yaml` dan push ke `main` untuk build APK otomatis di GitHub Actions.
+- [x] **CI APK Delivery Reliability (`.github/workflows/build-apk.yml`)**: Tambah publikasi otomatis ke **GitHub Releases** (`softprops/action-gh-release@v2`) agar selalu ada link Direct APK instan meski mirror Google Drive (NUDB) mengembalikan HTTP 503, serta verifikasi HTTP status + `ok=true` untuk notifikasi Telegram (`curl -4 --retry 3`).

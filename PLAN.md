@@ -46,3 +46,10 @@ Aplikasi ini menggabungkan:
 ## 3. Arsitektur Keamanan
 - **Endpoint Guard**: Semua endpoint `/btapi/AdminApp/*` menolak request browser (`HTTP_ORIGIN` tidak kosong), memverifikasi masa berlaku JWT Bearer token, mengecek baris aktif di `auth_logins (success=1)`, dan memverifikasi otoritas admin via `AdminBaseController::isAdminUser()`.
 - **One-Time Atomic Ticket**: Tiket disimpan sebagai hash SHA-256 di `sys_get_temp_dir()` dengan TTL 60 detik dan dikonsumsi menggunakan operasi `rename()` atomik sehingga tidak dapat dipakai ulang (*replay-safe*).
+
+---
+
+## 4. Pipeline Build & Distribusi APK (GitHub Actions)
+- Workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) menjalankan `flutter analyze`, `flutter test`, lalu build signed release APK (`BTadmin-v<ver>-code<code>-release.apk`).
+- APK selalu dipublikasikan ke **GitHub Releases** (`v<ver>`, direct download CDN instan) dan di-mirror ke **Google Drive (NUDB)** (non-blocking retry jika 503).
+- Notifikasi link download dikirim ke **Telegram** dengan `curl -4 --retry 3` dan verifikasi respons `HTTP 200 (ok=true)`.

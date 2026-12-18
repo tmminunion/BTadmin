@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 jobs:
@@ -183,13 +183,29 @@ jobs:
           APP_LOGIN_SECRET: ${{ secrets.APP_LOGIN_SECRET }}
         run: |
           flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols --build-name=${{ steps.meta.outputs.version_name }} --build-number=${{ steps.meta.outputs.version_code }} --dart-define=APP_LOGIN_SECRET="${APP_LOGIN_SECRET}"
-          cp build/app/outputs/flutter-apk/app-release.apk "BTadmin-v${{ steps.meta.outputs.version_name }}-code${{ steps.meta.outputs.version_code }}-release.apk"
+          APK_FILE="BTadmin-v${{ steps.meta.outputs.version_name }}-code${{ steps.meta.outputs.version_code }}-release.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$APK_FILE"
+          ls -lh "$APK_FILE"
+          echo "APK_FILE=${APK_FILE}" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release (Direct APK Download)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version_name }}
+          name: BTadmin v${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }})
+          make_latest: true
+          body: |
+            Build otomatis Signed Release APK **BTadmin** (`com.bung.btadmin`).
+            - Versi: `v${{ steps.meta.outputs.version_name }}` (build code `${{ steps.meta.outputs.version_code }}`)
+            - Commit: `${{ github.sha }}`
+          files: ${{ env.APK_FILE }}
 
       - name: Upload APK to Google Drive (NUDB)
+        continue-on-error: true
         env:
           GDRIVE_API_KEY: ${{ secrets.GDRIVE_API_KEY }}
           GDRIVE_APK_FOLDER_ID: ${{ secrets.GDRIVE_APK_FOLDER_ID }}
-          APK_FILE: "BTadmin-v${{ steps.meta.outputs.version_name }}-code${{ steps.meta.outputs.version_code }}-release.apk"
+          APK_FILE: ${{ env.APK_FILE }}
           VER_NAME: ${{ steps.meta.outputs.version_name }}
           VER_CODE: ${{ steps.meta.outputs.version_code }}
         run: |
@@ -203,6 +219,7 @@ jobs:
           fi
 
           CURL_ARGS=(
+            --http1.1 --max-time 90
             -sS -w "\n%{http_code}" -X POST
             "https://nudb.bungtemin.net/api/gdrive/upload"
             -H "x-gdrive-key: ${GDRIVE_API_KEY}"
@@ -214,7 +231,7 @@ jobs:
             CURL_ARGS+=(-F "folderId=${GDRIVE_APK_FOLDER_ID}")
           fi
 
-          RESP=$(curl "${CURL_ARGS[@]}")
+          RESP=$(curl "${CURL_ARGS[@]}" || printf "\n000")
           HTTP_CODE=$(printf "%s" "$RESP" | tail -n1)
           BODY=$(printf "%s" "$RESP" | sed '$d')
 
@@ -236,36 +253,51 @@ jobs:
               echo "Upload selesai, tetapi URL tidak ditemukan di respons."
             fi
           else
-            echo "Upload APK ke Google Drive gagal (HTTP ${HTTP_CODE})."
+            echo "Upload APK ke Google Drive gagal (HTTP ${HTTP_CODE}); fallback tetap menggunakan link GitHub Release."
           fi
 
       - name: Send APK Link to Telegram
-        if: always()
+        if: always() && !cancelled()
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           APK_FILE: "BTadmin-v${{ steps.meta.outputs.version_name }}-code${{ steps.meta.outputs.version_code }}-release.apk"
+          VER_NAME: ${{ steps.meta.outputs.version_name }}
+          VER_CODE: ${{ steps.meta.outputs.version_code }}
+          REPO: ${{ github.repository }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
           if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
             echo "Secret Telegram belum diset; melewati notifikasi."
             exit 0
           fi
 
+          RELEASE_TAG="v${VER_NAME}"
+          RELEASE_URL="https://github.com/${REPO}/releases/tag/${RELEASE_TAG}"
+          DIRECT_APK_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${APK_FILE}"
+
           if [ -f "$APK_FILE" ]; then
             SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $(wc -c < "$APK_FILE")/1048576}")
             if [ -n "${GDRIVE_URL:-}" ]; then
-              MSG=$(printf "🚀 BTadmin v${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }}) berhasil dibuild!\n📦 File: %s (%s MB)\n📥 Download: %s" "${APK_FILE}" "${SIZE_MB}" "${GDRIVE_URL}")
+              MSG=$(printf "🚀 BTadmin v%s (code %s) berhasil dibuild!\n📦 File: %s (%s MB)\n⬇️ Direct APK: %s\n📥 Google Drive: %s\n🏷️ Release: %s" "${VER_NAME}" "${VER_CODE}" "${APK_FILE}" "${SIZE_MB}" "${DIRECT_APK_URL}" "${GDRIVE_URL}" "${RELEASE_URL}")
             else
-              MSG="⚠️ BTadmin v${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }}) selesai dibuild (${SIZE_MB} MB), namun upload ke Google Drive gagal."
+              MSG=$(printf "🚀 BTadmin v%s (code %s) berhasil dibuild!\n📦 File: %s (%s MB)\n⬇️ Direct APK: %s\n🏷️ Release: %s" "${VER_NAME}" "${VER_CODE}" "${APK_FILE}" "${SIZE_MB}" "${DIRECT_APK_URL}" "${RELEASE_URL}")
             fi
           else
-            MSG="❌ Build BTadmin v${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }}) gagal menghasilkan file APK."
+            MSG=$(printf "❌ Build BTadmin v%s (code %s) gagal menghasilkan file APK.\n🔎 Log: %s" "${VER_NAME}" "${VER_CODE}" "${RUN_URL}")
           fi
 
-          curl -s -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+          TG_RESP=$(curl -4 -sS --retry 3 --retry-delay 2 --max-time 25 -w "\n%{http_code}" -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT_ID}" \
             --data-urlencode "text=${MSG}" \
-            --data-urlencode "disable_web_page_preview=true" > /dev/null
+            --data-urlencode "disable_web_page_preview=true")
+          TG_HTTP=$(printf "%s" "$TG_RESP" | tail -n1)
+          TG_BODY=$(printf "%s" "$TG_RESP" | sed '$d')
+          TG_OK=$(printf "%s" "$TG_BODY" | python3 -c 'import sys,json; d=json.load(sys.stdin); print("ok=" + str(d.get("ok")) + " msg_id=" + str((d.get("result") or {}).get("message_id")) + " desc=" + str(d.get("description","")))' 2>/dev/null || echo "raw_len=${#TG_BODY}")
+          echo "Telegram delivery: HTTP ${TG_HTTP} (${TG_OK})"
+          if [ "$TG_HTTP" != "200" ]; then
+            exit 1
+          fi
 
       - name: Cleanup Temporary Files & Workflow Artifacts
         if: always()
