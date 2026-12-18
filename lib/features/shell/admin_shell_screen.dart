@@ -342,6 +342,86 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
     }
   }
 
+  Future<void> _confirmToggleBotPower(
+    int bot,
+    bool nextEnabled,
+    AdminDashboardData dash,
+  ) async {
+    final otherBot = bot == 1 ? 2 : 1;
+    final otherOnline = otherBot == 1 ? dash.waBot1Online : dash.waBot2Online;
+    final otherEnabled = otherBot == 1 ? dash.waBot1Enabled : dash.waBot2Enabled;
+    final warnLast = !nextEnabled && (!otherEnabled || !otherOnline);
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AdminColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AdminColors.border),
+        ),
+        title: Row(
+          children: [
+            Icon(
+              nextEnabled
+                  ? Icons.power_settings_new_rounded
+                  : Icons.power_off_rounded,
+              color: nextEnabled ? AdminColors.emerald : AdminColors.danger,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                nextEnabled
+                    ? 'Nyalakan Bailey $bot (WA#$bot)?'
+                    : 'Matikan Bailey $bot (WA#$bot)?',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          nextEnabled
+              ? 'Bailey $bot (WA#$bot) akan diaktifkan kembali dan menghubungkan ulang sesi WhatsApp.\n\n'
+                  'Jika sebelumnya logout (401), QR/Pairing Code baru akan dikirim ke Telegram.'
+              : 'Koneksi WhatsApp Bailey $bot (WA#$bot) akan dihentikan sepenuhnya (tanpa auto-reconnect / spam pairing) agar nomor aman saat dibatasi WhatsApp.\n\n'
+                  'Gateway wa.bungtemin.net tetap aktif sehingga Bailey $bot bisa dinyalakan lagi kapan saja dari sini.'
+                  '${warnLast ? "\n\n⚠️ PERHATIAN: Bailey $otherBot sedang tidak online. Pastikan tidak menonaktifkan semua bot jika layanan WA dibutuhkan." : ""}',
+          style: const TextStyle(fontSize: 13, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor:
+                  nextEnabled ? AdminColors.emerald : AdminColors.danger,
+              foregroundColor: nextEnabled ? AdminColors.bg : Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: Icon(
+              nextEnabled
+                  ? Icons.power_settings_new_rounded
+                  : Icons.power_off_rounded,
+              size: 18,
+            ),
+            label: Text(nextEnabled ? 'Nyalakan (ON)' : 'Matikan (OFF)'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _runAction(
+      () => _api.setWaBotPower(
+        token: widget.session.token,
+        bot: bot,
+        enabled: nextEnabled,
+        reason: nextEnabled ? '' : 'Dimatikan manual lewat BTadmin',
+      ),
+    );
+  }
+
   Future<void> _changeGlobalMode(String mode) async {
     final reasonCtrl = TextEditingController(text: _dash?.globalReason ?? '');
     var applyAll = false;
@@ -1382,7 +1462,9 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Bot 1: ${dash.waBot1Online ? "ONLINE" : "OFFLINE"} • Bot 2: ${dash.waBot2Online ? "ONLINE" : "OFFLINE"} • Auto-failover jika bot utama mati',
+                  'Bot 1: ${!dash.waBot1Enabled ? "OFF (Dimatikan)" : (dash.waBot1Online ? "ONLINE" : "OFFLINE")} • '
+                  'Bot 2: ${!dash.waBot2Enabled ? "OFF (Dimatikan)" : (dash.waBot2Online ? "ONLINE" : "OFFLINE")} • '
+                  'Auto-failover jika bot utama mati',
                   style: const TextStyle(fontSize: 11.5, color: AdminColors.textSecondary),
                 ),
                 const SizedBox(height: 10),
@@ -1419,6 +1501,136 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.power_settings_new_rounded, color: AdminColors.sky, size: 18),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Power Bot Bailey (ON / OFF Per Nomor)',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SwitchListTile(
+                title: Row(
+                  children: [
+                    const Text(
+                      'Bailey 1 (WA#1)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: (!dash.waBot1Enabled
+                                ? AdminColors.danger
+                                : (dash.waBot1Online ? AdminColors.emerald : AdminColors.gold))
+                            .withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        !dash.waBot1Enabled
+                            ? 'OFF'
+                            : (dash.waBot1Online ? 'ONLINE' : 'MENUNGGU'),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: !dash.waBot1Enabled
+                              ? AdminColors.danger
+                              : (dash.waBot1Online ? AdminColors.emerald : AdminColors.gold),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Text(
+                  !dash.waBot1Enabled
+                      ? (dash.waBot1DisabledReason.isNotEmpty
+                          ? dash.waBot1DisabledReason
+                          : 'Dimatikan — tidak terhubung ke WhatsApp')
+                      : (dash.waBot1Online
+                          ? 'Aktif & terhubung ke WhatsApp'
+                          : 'Power ON — menunggu koneksi / tautan WA'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: !dash.waBot1Enabled
+                        ? AdminColors.danger
+                        : AdminColors.textSecondary,
+                  ),
+                ),
+                value: dash.waBot1Enabled,
+                activeTrackColor: AdminColors.emerald,
+                onChanged: _busyAction
+                    ? null
+                    : (val) => _confirmToggleBotPower(1, val, dash),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                title: Row(
+                  children: [
+                    const Text(
+                      'Bailey 2 (WA#2)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: (!dash.waBot2Enabled
+                                ? AdminColors.danger
+                                : (dash.waBot2Online ? AdminColors.emerald : AdminColors.gold))
+                            .withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        !dash.waBot2Enabled
+                            ? 'OFF'
+                            : (dash.waBot2Online ? 'ONLINE' : 'MENUNGGU'),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: !dash.waBot2Enabled
+                              ? AdminColors.danger
+                              : (dash.waBot2Online ? AdminColors.emerald : AdminColors.gold),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Text(
+                  !dash.waBot2Enabled
+                      ? (dash.waBot2DisabledReason.isNotEmpty
+                          ? dash.waBot2DisabledReason
+                          : 'Dimatikan — tidak terhubung ke WhatsApp')
+                      : (dash.waBot2Online
+                          ? 'Aktif & terhubung ke WhatsApp'
+                          : 'Power ON — menunggu koneksi / tautan WA'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: !dash.waBot2Enabled
+                        ? AdminColors.danger
+                        : AdminColors.textSecondary,
+                  ),
+                ),
+                value: dash.waBot2Enabled,
+                activeTrackColor: AdminColors.emerald,
+                onChanged: _busyAction
+                    ? null
+                    : (val) => _confirmToggleBotPower(2, val, dash),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),

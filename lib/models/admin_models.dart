@@ -419,6 +419,10 @@ class AdminDashboardData {
     this.waFailover = false,
     this.waBot1Online = true,
     this.waBot2Online = true,
+    this.waBot1Enabled = true,
+    this.waBot2Enabled = true,
+    this.waBot1DisabledReason = '',
+    this.waBot2DisabledReason = '',
     required this.latestLogins,
     required this.modules,
     required this.phpVersion,
@@ -446,6 +450,10 @@ class AdminDashboardData {
   final bool waFailover;
   final bool waBot1Online;
   final bool waBot2Online;
+  final bool waBot1Enabled;
+  final bool waBot2Enabled;
+  final String waBot1DisabledReason;
+  final String waBot2DisabledReason;
   final List<AdminLoginLogItem> latestLogins;
   final List<AdminModuleItem> modules;
   final String phpVersion;
@@ -496,6 +504,10 @@ class AdminDashboardData {
       waFailover: wa['failover'] == true,
       waBot1Online: wa['bot1_online'] != false,
       waBot2Online: wa['bot2_online'] != false,
+      waBot1Enabled: wa['bot1_enabled'] != false,
+      waBot2Enabled: wa['bot2_enabled'] != false,
+      waBot1DisabledReason: (wa['bot1_disabled_reason'] ?? '').toString(),
+      waBot2DisabledReason: (wa['bot2_disabled_reason'] ?? '').toString(),
       latestLogins: rawLogs
           .whereType<Map<String, dynamic>>()
           .map(AdminLoginLogItem.fromJson)

@@ -19,3 +19,9 @@ Daftar pekerjaan sinkronisasi fitur terbaru Adminpanel Web ke aplikasi Flutter *
 - [x] **6. Finalisasi & Push**
   - [x] Tandai semua item selesai di `TODO.md`.
   - [x] Commit & push repo `BTadmin` ke GitHub (`main`) tanpa mengubah versi `pubspec.yaml`.
+
+## Fase v1.3.3 — Kontrol Power ON/OFF Bailey 1 & 2 (2026-12-18)
+- [x] **VM Bailey (`tiket-baileys`)**: Tambah persistent `runtime/bot_power.json`, endpoint `/bot-power` & `/local-power`, auto-OFF saat `401 Logout` / batas pairing, fix leak listener failover port `3132`, serta `bailey-monitor.sh` agar tidak spam alert saat bot sengaja OFF.
+- [x] **Backend API (`bungtemin.net`)**: Tambah `\wanotif::setBotPower()` dan dukungan `field=bot_power` / `action=bot_power` + status `bot1_enabled`/`bot2_enabled` di `router/wanotif.php` & `router/btapi/AdminApp.php`.
+- [x] **BTadmin APK (`v1.3.3+9`)**: Tambah switch **ON / OFF Bailey 1 & Bailey 2** di Tab Kontrol WA (`admin_shell_screen.dart`) dan tombol **Matikan / Nyalakan Bot 1 & 2** di modul Antrean WA & Bailey (`native_wanotif_screen.dart`) lengkap dengan dialog konfirmasi & alasan OFF.
+- [x] **Unit Test & Release Build**: Update `test/widget_test.dart`, commit & push ke `main` untuk build APK otomatis di GitHub Actions.

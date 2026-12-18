@@ -221,6 +221,61 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
     }
   }
 
+  Future<void> _confirmToggleBotPower(
+    int bot,
+    bool nextEnabled, {
+    required bool otherActive,
+  }) async {
+    final otherBot = bot == 1 ? 2 : 1;
+    final warnLast = !nextEnabled && !otherActive;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          nextEnabled
+              ? 'Nyalakan Bailey $bot (WA#$bot)?'
+              : 'Matikan Bailey $bot (WA#$bot)?',
+        ),
+        content: Text(
+          nextEnabled
+              ? 'Aktifkan kembali koneksi WhatsApp Bailey $bot (WA#$bot)?'
+              : 'Matikan koneksi WhatsApp Bailey $bot (WA#$bot)? Bot tidak akan reconnect/pairing sampai dinyalakan lagi.'
+                  '${warnLast ? "\n\n⚠️ PERHATIAN: Bailey $otherBot sedang tidak online." : ""}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor:
+                  nextEnabled ? AdminColors.emerald : AdminColors.danger,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(nextEnabled ? 'Nyalakan (ON)' : 'Matikan (OFF)'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _balancing = true);
+    try {
+      final msg = await _api.postAction(widget.token, 'wanotif_action', {
+        'action': 'bot_power',
+        'bot': bot,
+        'enabled': nextEnabled,
+        'reason': nextEnabled ? '' : 'Dimatikan manual lewat BTadmin',
+      });
+      _snack(msg);
+      await _load();
+    } catch (e) {
+      _snack('$e', isError: true);
+    } finally {
+      if (mounted) setState(() => _balancing = false);
+    }
+  }
+
   Future<void> _confirmDedup(int dupCount) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -619,6 +674,10 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
     final failover = _baileyStats['failover'] == true;
     final bot1On = _baileyStats['bot1_online'] != false;
     final bot2On = _baileyStats['bot2_online'] != false;
+    final bot1Enabled = _baileyStats['bot1_enabled'] != false;
+    final bot2Enabled = _baileyStats['bot2_enabled'] != false;
+    final bot1Reason = '${_baileyStats['bot1_disabled_reason'] ?? ''}'.trim();
+    final bot2Reason = '${_baileyStats['bot2_disabled_reason'] ?? ''}'.trim();
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -826,7 +885,9 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Bot Balasan (#idcard & OTP): Bot $actBot${failover ? " (Failover)" : ""} • B1:${bot1On ? "ON" : "OFF"} B2:${bot2On ? "ON" : "OFF"}',
+                  'Bot Balasan (#idcard & OTP): Bot $actBot${failover ? " (Failover)" : ""} • '
+                  'B1:${!bot1Enabled ? "OFF" : (bot1On ? "ONLINE" : "PUTUS")} '
+                  'B2:${!bot2Enabled ? "OFF" : (bot2On ? "ONLINE" : "PUTUS")}',
                   style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -898,6 +959,111 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 34,
+                  child: bot1Enabled
+                      ? OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AdminColors.danger,
+                            side: const BorderSide(color: AdminColors.danger),
+                          ),
+                          onPressed: (_balancing || _loading)
+                              ? null
+                              : () => _confirmToggleBotPower(
+                                    1,
+                                    false,
+                                    otherActive: bot2Enabled && bot2On,
+                                  ),
+                          icon: const Icon(Icons.power_off_rounded, size: 15),
+                          label: const Text(
+                            'Matikan Bot 1',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        )
+                      : FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AdminColors.emerald,
+                            foregroundColor: AdminColors.bg,
+                          ),
+                          onPressed: (_balancing || _loading)
+                              ? null
+                              : () => _confirmToggleBotPower(
+                                    1,
+                                    true,
+                                    otherActive: bot2Enabled && bot2On,
+                                  ),
+                          icon: const Icon(Icons.power_settings_new_rounded, size: 15),
+                          label: const Text(
+                            'Nyalakan Bot 1',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 34,
+                  child: bot2Enabled
+                      ? OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AdminColors.danger,
+                            side: const BorderSide(color: AdminColors.danger),
+                          ),
+                          onPressed: (_balancing || _loading)
+                              ? null
+                              : () => _confirmToggleBotPower(
+                                    2,
+                                    false,
+                                    otherActive: bot1Enabled && bot1On,
+                                  ),
+                          icon: const Icon(Icons.power_off_rounded, size: 15),
+                          label: const Text(
+                            'Matikan Bot 2',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        )
+                      : FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AdminColors.emerald,
+                            foregroundColor: AdminColors.bg,
+                          ),
+                          onPressed: (_balancing || _loading)
+                              ? null
+                              : () => _confirmToggleBotPower(
+                                    2,
+                                    true,
+                                    otherActive: bot1Enabled && bot1On,
+                                  ),
+                          icon: const Icon(Icons.power_settings_new_rounded, size: 15),
+                          label: const Text(
+                            'Nyalakan Bot 2',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+          if ((!bot1Enabled && bot1Reason.isNotEmpty) ||
+              (!bot2Enabled && bot2Reason.isNotEmpty)) ...[
+            const SizedBox(height: 6),
+            Text(
+              [
+                if (!bot1Enabled && bot1Reason.isNotEmpty) 'WA#1 OFF: $bot1Reason',
+                if (!bot2Enabled && bot2Reason.isNotEmpty) 'WA#2 OFF: $bot2Reason',
+              ].join(' • '),
+              style: const TextStyle(
+                fontSize: 11,
+                color: AdminColors.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ],
       ),
     );

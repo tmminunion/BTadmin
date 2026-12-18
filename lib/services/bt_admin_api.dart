@@ -310,6 +310,28 @@ class BtAdminApi {
     return res.message;
   }
 
+  Future<String> setWaBotPower({
+    required String token,
+    required int bot,
+    required bool enabled,
+    String reason = '',
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/btapi/AdminApp/toggle_wanotif'),
+          headers: _authHeaders(token),
+          body: jsonEncode({
+            'field': 'bot_power',
+            'bot': bot == 2 ? 2 : 1,
+            'enabled': enabled,
+            if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+          }),
+        )
+        .timeout(_timeout);
+    final decoded = _decodeResponse(res, 'Gagal mengubah status ON/OFF Bailey $bot.');
+    return (decoded['message'] ?? 'Status Bailey $bot diperbarui.').toString();
+  }
+
   Future<String> updateAppMenu({
     required String token,
     required String key,
