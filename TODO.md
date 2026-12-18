@@ -25,3 +25,9 @@ Daftar pekerjaan sinkronisasi fitur terbaru Adminpanel Web ke aplikasi Flutter *
 - [x] **Backend API (`bungtemin.net`)**: Tambah `\wanotif::setBotPower()` dan dukungan `field=bot_power` / `action=bot_power` + status `bot1_enabled`/`bot2_enabled` di `router/wanotif.php` & `router/btapi/AdminApp.php`.
 - [x] **BTadmin APK (`v1.3.3+9`)**: Tambah switch **ON / OFF Bailey 1 & Bailey 2** di Tab Kontrol WA (`admin_shell_screen.dart`) dan tombol **Matikan / Nyalakan Bot 1 & 2** di modul Antrean WA & Bailey (`native_wanotif_screen.dart`) lengkap dengan dialog konfirmasi & alasan OFF.
 - [x] **Unit Test & Release Build**: Update `test/widget_test.dart`, commit & push ke `main` untuk build APK otomatis di GitHub Actions.
+
+## Fase v1.3.4 — Full-Page List Antrean WA & Subscriber WA (2026-12-18)
+- [x] **Tab `Antrean WA` Full Page (`native_wanotif_screen.dart`)**: Ubah menjadi `CustomScrollView` + `SliverList` 1 halaman penuh tanpa ditumpuk card Beban Bailey di atas list; status Bailey diringkas jadi 1 strip tipis yang bisa di-tap ke tab **Kontrol Bailey**, dan header pencarian + filter ikut ter-scroll agar list antrean WA lega 100% layar.
+- [x] **Tab Khusus `Kontrol Bailey` (Tab #5)**: Pisahkan seluruh kontrol Beban Bailey, Estimasi, Balancing Job, Dedup, All ke Bailey 1/2, Set Primary Bot 1/2, serta Power ON/OFF Bot 1 & 2 ke halaman tab tersendiri + shortcut ikon `tune` di AppBar.
+- [x] **Tab `Subscriber WA` Full Page**: Pindahkan form Tambah Subscriber & Cabut Cepat via No. WA ke Modal Bottom Sheet agar daftar subscriber langsung tampil full page di atas.
+- [x] **Release `v1.3.4+10`**: Bump `pubspec.yaml` dan push ke `main` untuk build APK otomatis di GitHub Actions.

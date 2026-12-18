@@ -14,7 +14,7 @@ class NativeWanotifScreen extends StatefulWidget {
   });
 
   final String token;
-  final int initialTab; // 0 = Antrean WA, 1 = Broadcast WA, 2 = Push FCM
+  final int initialTab; // 0 = Antrean WA, 1 = Broadcast WA, 2 = Push FCM, 3 = Subscriber WA, 4 = Kontrol Bailey
   final VoidCallback? onOpenWeb;
 
   @override
@@ -67,16 +67,22 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
   void initState() {
     super.initState();
     _tab = TabController(
-      length: 4,
+      length: 5,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 3),
+      initialIndex: widget.initialTab.clamp(0, 4),
     );
+    _tab.addListener(_onTabChanged);
     _load();
     _loadSubscribers();
   }
 
+  void _onTabChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _tab.removeListener(_onTabChanged);
     _tab.dispose();
     _qCtrl.dispose();
     _waMsgCtrl.dispose();
@@ -534,11 +540,11 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
     }
   }
 
-  Future<void> _confirmQuickUnsub() async {
+  Future<bool> _confirmQuickUnsub() async {
     final raw = _subNomorCtrl.text.trim();
     if (raw.isEmpty) {
       _snack('Masukkan nomor WhatsApp terlebih dahulu.', isError: true);
-      return;
+      return false;
     }
     final ok = await showDialog<bool>(
       context: context,
@@ -560,7 +566,7 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true) return false;
     setState(() => _unsubbing = true);
     try {
       final msg = await _api.postAction(
@@ -571,8 +577,10 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
       _subNomorCtrl.clear();
       _snack(msg);
       await _loadSubscribers();
+      return true;
     } catch (e) {
       _snack('$e', isError: true);
+      return false;
     } finally {
       if (mounted) setState(() => _unsubbing = false);
     }
@@ -630,9 +638,16 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
             Tab(text: 'Broadcast WA'),
             Tab(text: 'Push FCM'),
             Tab(text: 'Subscriber WA'),
+            Tab(text: 'Kontrol Bailey'),
           ],
         ),
         actions: [
+          if (_tab.index == 0)
+            IconButton(
+              tooltip: 'Kontrol Bailey & Power Bot',
+              onPressed: () => _tab.animateTo(4),
+              icon: const Icon(Icons.tune_rounded),
+            ),
           IconButton(
             onPressed: () {
               if (_tab.index == 3) {
@@ -652,6 +667,7 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
           _buildWaBroadcastTab(),
           _buildFcmBroadcastTab(),
           _buildSubscribersTab(),
+          _buildBaileyControlTab(),
         ],
       ),
     );
@@ -1103,162 +1119,473 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
     );
   }
 
-  Widget _buildQueueTab() {
-    return Column(
+  Widget _buildBaileyControlTab() {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          _buildBaileyOverviewCard(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: OutlinedButton.icon(
+              onPressed: () => _tab.animateTo(0),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+              ),
+              icon: const Icon(Icons.view_list_rounded, size: 18),
+              label: const Text(
+                'Buka Full Page List Antrean WA',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusDotLabel(String label, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        _buildBaileyOverviewCard(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompactBaileyStrip() {
+    final b1 = int.tryParse('${_baileyStats['b1'] ?? 0}') ?? 0;
+    final b2 = int.tryParse('${_baileyStats['b2'] ?? 0}') ?? 0;
+    final pauseAll = _baileyStats['pause_all'] == true;
+    final bot1On = _baileyStats['bot1_online'] != false;
+    final bot2On = _baileyStats['bot2_online'] != false;
+    final bot1Enabled = _baileyStats['bot1_enabled'] != false;
+    final bot2Enabled = _baileyStats['bot2_enabled'] != false;
+
+    final b1Color = !bot1Enabled
+        ? AdminColors.danger
+        : (bot1On ? AdminColors.sky : AdminColors.gold);
+    final b2Color = !bot2Enabled
+        ? AdminColors.danger
+        : (bot2On ? AdminColors.emerald : AdminColors.gold);
+
+    return InkWell(
+      onTap: () => _tab.animateTo(4),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: AdminColors.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AdminColors.border),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _statusDotLabel(
+                    'B1: $b1 ${!bot1Enabled ? "OFF" : (bot1On ? "ON" : "PUTUS")}',
+                    b1Color,
+                  ),
+                  _statusDotLabel(
+                    'B2: $b2 ${!bot2Enabled ? "OFF" : (bot2On ? "ON" : "PUTUS")}',
+                    b2Color,
+                  ),
+                  if (pauseAll)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AdminColors.danger.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text(
+                        'PAUSED',
+                        style: TextStyle(
+                          color: AdminColors.danger,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Text(
+              'Kontrol',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AdminColors.textSecondary,
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: AdminColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQueueItemCard(Map<String, dynamic> item) {
+    final id = int.tryParse('${item['id']}') ?? 0;
+    final target = '${item['target'] ?? item['target_audience'] ?? ''}';
+    final st = '${item['status'] ?? ''}';
+    final stLow = st.toLowerCase();
+    final bailey = int.tryParse('${item['bailey'] ?? 1}') ?? 1;
+    final msg = '${item['isi'] ?? item['isi_news'] ?? ''}';
+
+    final Color stColor;
+    if (stLow == 'done' || stLow == 'sent') {
+      stColor = AdminColors.emerald;
+    } else if (stLow.contains('err') || stLow.contains('fail')) {
+      stColor = AdminColors.danger;
+    } else if (stLow == 'utama') {
+      stColor = AdminColors.gold;
+    } else {
+      stColor = AdminColors.sky;
+    }
+    final bColor = bailey == 2 ? AdminColors.emerald : AdminColors.sky;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: () => _showEditDialog(item),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: TextField(
-                  controller: _qCtrl,
-                  decoration: InputDecoration(
-                    hintText: 'Cari nomor WA / isi pesan...',
-                    isDense: true,
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.search_rounded),
-                      onPressed: _load,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '#$id • $target',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: stColor.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            st.isEmpty ? '-' : st.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: stColor,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: bColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'B$bailey',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: bColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  onSubmitted: (_) => _load(),
+                    const SizedBox(height: 5),
+                    Text(
+                      msg,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.2,
+                        color: AdminColors.textSecondary,
+                        height: 1.32,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert_rounded),
-                onSelected: (act) => _queueAction(act),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'retry_errors',
-                    child: Text('Follow-Up Semua Error'),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.send_rounded,
+                      size: 19,
+                      color: AdminColors.emerald,
+                    ),
+                    tooltip: 'Follow Up (UTAMA)',
+                    onPressed: () => _queueAction('retry', id: id),
                   ),
-                  PopupMenuItem(
-                    value: 'purge_done',
-                    child: Text('Bersihkan Riwayat Done'),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      size: 19,
+                      color: AdminColors.danger,
+                    ),
+                    tooltip: 'Hapus',
+                    onPressed: () => _queueAction('delete', id: id),
                   ),
                 ],
               ),
             ],
           ),
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              for (final (val, lbl) in [
-                ('__active__', 'Aktif'),
-                ('', 'Semua'),
-                ('error', 'Error'),
-                ('done', 'Done'),
-              ])
+      ),
+    );
+  }
+
+  Widget _buildQueueTab() {
+    final dupCount = int.tryParse('${_baileyStats['dup_count'] ?? 0}') ?? 0;
+    final etaSec = int.tryParse('${_baileyStats['eta_sec'] ?? 0}') ?? 0;
+    final activeTotal =
+        int.tryParse('${_baileyStats['active_total'] ?? 0}') ?? 0;
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildCompactBaileyStrip(),
                 Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(lbl),
-                    selected: _statusFilter == val,
-                    onSelected: (_) {
-                      setState(() => _statusFilter = val);
-                      _load();
-                    },
-                  ),
-                ),
-              const SizedBox(width: 6),
-              for (final (bVal, bLbl) in [
-                ('', 'Semua Bailey'),
-                ('1', 'Bailey 1'),
-                ('2', 'Bailey 2'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(bLbl),
-                    selected: _baileyFilter == bVal,
-                    onSelected: (_) {
-                      setState(() => _baileyFilter = bVal);
-                      _load();
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _items.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'Antrean kosong.',
-                        style: TextStyle(color: AdminColors.textSecondary),
+                  padding: const EdgeInsets.fromLTRB(12, 0, 6, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _qCtrl,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: 'Cari nomor WA / isi pesan...',
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                            suffixIcon: _qCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear_rounded, size: 18),
+                                    onPressed: () {
+                                      _qCtrl.clear();
+                                      _load();
+                                    },
+                                  )
+                                : IconButton(
+                                    icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                                    onPressed: _load,
+                                  ),
+                          ),
+                          onSubmitted: (_) => _load(),
+                        ),
                       ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
-                        itemCount: _items.length,
-                        itemBuilder: (_, idx) {
-                          final item = _items[idx];
-                          final id = int.tryParse('${item['id']}') ?? 0;
-                          final target =
-                              '${item['target'] ?? item['target_audience'] ?? ''}';
-                          final st = '${item['status'] ?? ''}';
-                          final bailey =
-                              int.tryParse('${item['bailey'] ?? 1}') ?? 1;
-                          final msg =
-                              '${item['isi'] ?? item['isi_news'] ?? ''}';
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
-                              onTap: () => _showEditDialog(item),
-                              title: Text(
-                                '#$id • $target [$st] • B$bailey',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13.5,
-                                ),
-                              ),
-                              subtitle: Text(
-                                msg,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.send_rounded,
-                                      size: 19,
-                                      color: AdminColors.emerald,
-                                    ),
-                                    tooltip: 'Follow Up (UTAMA)',
-                                    onPressed: () =>
-                                        _queueAction('retry', id: id),
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 19,
-                                      color: AdminColors.danger,
-                                    ),
-                                    onPressed: () =>
-                                        _queueAction('delete', id: id),
-                                  ),
-                                ],
+                      PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert_rounded),
+                        onSelected: (act) {
+                          if (act == 'open_bailey') {
+                            _tab.animateTo(4);
+                          } else {
+                            _queueAction(act);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'open_bailey',
+                            child: Text('Kontrol Bailey & Power Bot'),
+                          ),
+                          PopupMenuItem(
+                            value: 'retry_errors',
+                            child: Text('Follow-Up Semua Error'),
+                          ),
+                          PopupMenuItem(
+                            value: 'purge_done',
+                            child: Text('Bersihkan Riwayat Done'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      for (final (val, lbl) in [
+                        ('__active__', 'Aktif'),
+                        ('', 'Semua'),
+                        ('error', 'Error'),
+                        ('done', 'Done'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            label: Text(lbl, style: const TextStyle(fontSize: 12)),
+                            selected: _statusFilter == val,
+                            onSelected: (_) {
+                              setState(() => _statusFilter = val);
+                              _load();
+                            },
+                          ),
+                        ),
+                      const SizedBox(width: 4),
+                      for (final (bVal, bLbl) in [
+                        ('', 'Semua Bailey'),
+                        ('1', 'Bailey 1'),
+                        ('2', 'Bailey 2'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            label: Text(bLbl, style: const TextStyle(fontSize: 12)),
+                            selected: _baileyFilter == bVal,
+                            onSelected: (_) {
+                              setState(() => _baileyFilter = bVal);
+                              _load();
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 12, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_items.length} antrean'
+                          '${activeTotal > 0 ? ' • ETA ${_formatDuration(etaSec)}' : ''}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AdminColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (dupCount > 0)
+                        InkWell(
+                          onTap: (_deduping || _loading)
+                              ? null
+                              : () => _confirmDedup(dupCount),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AdminColors.danger.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: AdminColors.danger.withValues(alpha: 0.4),
                               ),
                             ),
-                          );
-                        },
-                      ),
-                    ),
-        ),
-      ],
+                            child: Text(
+                              _deduping ? 'Dedup...' : 'Dedup ($dupCount)',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AdminColors.danger,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        const Text(
+                          'Tap item untuk edit',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AdminColors.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_loading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_items.isEmpty)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Text(
+                  'Antrean kosong.',
+                  style: TextStyle(color: AdminColors.textSecondary),
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 24),
+              sliver: SliverList.builder(
+                itemCount: _items.length,
+                itemBuilder: (_, idx) => _buildQueueItemCard(_items[idx]),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -1458,11 +1785,11 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
     );
   }
 
-  Future<void> _addSubscriberByPhone() async {
+  Future<bool> _addSubscriberByPhone() async {
     final raw = _addSubNomorCtrl.text.trim();
     if (raw.isEmpty) {
       _snack('Masukkan nomor WhatsApp yang ingin didaftarkan.', isError: true);
-      return;
+      return false;
     }
     setState(() => _addingSub = true);
     try {
@@ -1480,30 +1807,35 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
       _addSubNoregCtrl.clear();
       _snack(msg);
       await _loadSubscribers();
+      return true;
     } catch (e) {
       _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+      return false;
     } finally {
       if (mounted) setState(() => _addingSub = false);
     }
   }
 
-  Widget _buildSubscribersTab() {
-    return RefreshIndicator(
-      onRefresh: _loadSubscribers,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // Card Tambah Subscriber WA Baru
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AdminColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: AdminColors.success.withValues(alpha: 0.35),
-              ),
-            ),
+  Future<void> _showAddSubscriberSheet() async {
+    var sheetBusy = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AdminColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
@@ -1527,7 +1859,7 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
                         children: [
                           Text(
                             'Tambah Subscriber WA',
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                           ),
                           Text(
                             'Daftarkan 1 atau banyak nomor (pisah koma/baris)',
@@ -1536,9 +1868,13 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
                         ],
                       ),
                     ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(sheetCtx),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -1562,41 +1898,72 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 TextField(
                   controller: _addSubNomorCtrl,
-                  maxLines: 2,
+                  maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Nomor WhatsApp *',
                     hintText: '08118127736 atau 62812...',
                     isDense: true,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
+                  height: 46,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(backgroundColor: AdminColors.success),
-                    onPressed: _addingSub ? null : _addSubscriberByPhone,
+                    onPressed: (sheetBusy || _addingSub)
+                        ? null
+                        : () async {
+                            setSheet(() => sheetBusy = true);
+                            final ok = await _addSubscriberByPhone();
+                            if (sheetCtx.mounted) {
+                              if (ok) {
+                                Navigator.pop(sheetCtx);
+                              } else {
+                                setSheet(() => sheetBusy = false);
+                              }
+                            }
+                          },
                     icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                    label: Text(_addingSub ? 'Menyimpan...' : 'Tambah Subscriber'),
+                    label: Text(
+                      (sheetBusy || _addingSub)
+                          ? 'Menyimpan...'
+                          : 'Tambah Subscriber',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          // Card Cabut Cepat by No WA
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AdminColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: AdminColors.danger.withValues(alpha: 0.35),
-              ),
-            ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showQuickUnsubSheet() async {
+    var sheetBusy = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AdminColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
@@ -1620,10 +1987,7 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
                         children: [
                           const Text(
                             'Cabut Subscribe via No. WA',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                            ),
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                           ),
                           Text(
                             'Total aktif: $_subTotal subscriber',
@@ -1635,12 +1999,16 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
                         ],
                       ),
                     ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(sheetCtx),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _subNomorCtrl,
-                  maxLines: 2,
+                  maxLines: 3,
                   keyboardType: TextInputType.multiline,
                   decoration: const InputDecoration(
                     labelText: 'Nomor WhatsApp (bisa lebih dari 1, pisah koma/enter)',
@@ -1648,18 +2016,30 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
                     prefixIcon: Icon(Icons.phone_android_rounded),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
-                  height: 44,
+                  height: 46,
                   child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AdminColors.danger,
-                    ),
-                    onPressed: _unsubbing ? null : _confirmQuickUnsub,
+                    style: FilledButton.styleFrom(backgroundColor: AdminColors.danger),
+                    onPressed: (sheetBusy || _unsubbing)
+                        ? null
+                        : () async {
+                            setSheet(() => sheetBusy = true);
+                            final ok = await _confirmQuickUnsub();
+                            if (sheetCtx.mounted) {
+                              if (ok) {
+                                Navigator.pop(sheetCtx);
+                              } else {
+                                setSheet(() => sheetBusy = false);
+                              }
+                            }
+                          },
                     icon: const Icon(Icons.person_remove_rounded, size: 18),
                     label: Text(
-                      _unsubbing ? 'Memproses...' : 'Cabut Subscribe Nomor Ini',
+                      (sheetBusy || _unsubbing)
+                          ? 'Memproses...'
+                          : 'Cabut Subscribe Nomor Ini',
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -1667,182 +2047,256 @@ class _NativeWanotifScreenState extends State<NativeWanotifScreen>
               ],
             ),
           ),
-          const SizedBox(height: 16),
+        ),
+      ),
+    );
+  }
 
-          // Search Bar Subscriber
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _subSearchCtrl,
-                  decoration: InputDecoration(
-                    hintText: 'Cari No WA / Nama / Noreg...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    isDense: true,
-                    suffixIcon: _subSearchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 18),
-                            onPressed: () {
-                              _subSearchCtrl.clear();
-                              _loadSubscribers();
-                            },
-                          )
-                        : null,
-                  ),
-                  onSubmitted: (_) => _loadSubscribers(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _loadSubscribers,
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 14,
+  Widget _buildSubscriberItemCard(Map<String, dynamic> s) {
+    final id = int.tryParse('${s['id'] ?? 0}') ?? 0;
+    final nama = (s['nama'] ?? '-').toString();
+    final noreg = (s['noreg'] ?? '-').toString();
+    final nomor = (s['nomor'] ?? '-').toString();
+    final created = (s['created_at'] ?? '').toString();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AdminColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AdminColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  nama,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
                   ),
                 ),
-                child: const Text('Cari'),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AdminColors.emerald.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        nomor,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.emerald,
+                        ),
+                      ),
+                    ),
+                    if (noreg.isNotEmpty && noreg != '-')
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AdminColors.sky.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          noreg,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AdminColors.sky,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (created.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Terdaftar: $created',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AdminColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AdminColors.danger,
+              side: BorderSide(
+                color: AdminColors.danger.withValues(alpha: 0.5),
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+            ),
+            onPressed: id > 0
+                ? () => _confirmUnsubById(id, '$nama ($nomor)')
+                : null,
+            icon: const Icon(Icons.close_rounded, size: 16),
+            label: const Text(
+              'Cabut',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
+  Widget _buildSubscribersTab() {
+    return RefreshIndicator(
+      onRefresh: _loadSubscribers,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Aktif: $_subTotal subscriber',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AdminColors.success,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: _showAddSubscriberSheet,
+                        icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
+                        label: const Text(
+                          'Tambah',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AdminColors.danger,
+                          side: BorderSide(
+                            color: AdminColors.danger.withValues(alpha: 0.55),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: _showQuickUnsubSheet,
+                        icon: const Icon(Icons.unsubscribe_rounded, size: 15),
+                        label: const Text(
+                          'Cabut No.',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _subSearchCtrl,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: 'Cari No WA / Nama / Noreg...',
+                            prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            suffixIcon: _subSearchCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear_rounded, size: 18),
+                                    onPressed: () {
+                                      _subSearchCtrl.clear();
+                                      _loadSubscribers();
+                                    },
+                                  )
+                                : null,
+                          ),
+                          onSubmitted: (_) => _loadSubscribers(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _loadSubscribers,
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                        child: const Text('Cari'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (_loadingSubs)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
+            const SliverFillRemaining(
+              hasScrollBody: false,
               child: Center(child: CircularProgressIndicator()),
             )
           else if (_subscribers.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AdminColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AdminColors.border),
-              ),
-              child: const Text(
-                'Tidak ada subscriber yang cocok.',
-                style: TextStyle(color: AdminColors.textSecondary),
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Text(
+                  'Tidak ada subscriber yang cocok.',
+                  style: TextStyle(color: AdminColors.textSecondary),
+                ),
               ),
             )
           else
-            ..._subscribers.map((s) {
-              final id = int.tryParse('${s['id'] ?? 0}') ?? 0;
-              final nama = (s['nama'] ?? '-').toString();
-              final noreg = (s['noreg'] ?? '-').toString();
-              final nomor = (s['nomor'] ?? '-').toString();
-              final created = (s['created_at'] ?? '').toString();
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AdminColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AdminColors.border),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            nama,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AdminColors.emerald
-                                      .withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  nomor,
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AdminColors.emerald,
-                                  ),
-                                ),
-                              ),
-                              if (noreg.isNotEmpty && noreg != '-')
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AdminColors.sky
-                                        .withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    noreg,
-                                    style: const TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: AdminColors.sky,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          if (created.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              'Terdaftar: $created',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AdminColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AdminColors.danger,
-                        side: BorderSide(
-                          color: AdminColors.danger.withValues(alpha: 0.5),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                      ),
-                      onPressed: id > 0
-                          ? () => _confirmUnsubById(id, '$nama ($nomor)')
-                          : null,
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text(
-                        'Cabut',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+              sliver: SliverList.builder(
+                itemCount: _subscribers.length,
+                itemBuilder: (_, idx) =>
+                    _buildSubscriberItemCard(_subscribers[idx]),
+              ),
+            ),
         ],
       ),
     );
